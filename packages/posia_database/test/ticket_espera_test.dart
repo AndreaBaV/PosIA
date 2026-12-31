@@ -160,6 +160,82 @@ void main() {
 			await fixture.cerrar();
 		});
 
+		test(
+			'poner en espera un empaque no choca con el codigo interno del padre',
+			() async {
+				final fixture = await FixtureAdmin.abrir();
+				final servicio = await _crearServicioCaja(fixture);
+				final servicioAdmin =
+					fixture.crearServicio(tiendaId: fixture.tiendaOrigenId);
+				final producto = await servicioAdmin.registrarProductoCompleto(
+					AltaProductoRequest(
+						nombre: 'Cacahuate pelado por kilo',
+						codigoBarras: '#cacahuate-pelado-por-kilo',
+						precioBase: 80.0,
+						categoriaId: fixture.categoriaId,
+						stockInicial: 20.0,
+						unidadMedida: UnidadMedida.kilogramo,
+					),
+				);
+				const presentacionId = 'pres-cacahuate-250g';
+				await PresentacionRepository(baseDatos: fixture.base)
+					.guardarPresentacion(
+					PresentacionProducto(
+						id: presentacionId,
+						productoId: producto.id,
+						tipoPresentacionId: 'tp-kg',
+						nombre: '250 g',
+						factorABase: 0.25,
+						esPresentacionBase: false,
+						// El empaque hereda el codigo interno del padre: el stub
+						// FK no puede repetirlo en products.
+						codigoBarras: '#cacahuate-pelado-por-kilo',
+						precio: 20.0,
+						activo: true,
+					),
+				);
+				final presentacion = (await PresentacionRepository(
+					baseDatos: fixture.base,
+				).obtenerPorId(presentacionId))!;
+				await servicio.agregarPresentacion(presentacion, cantidad: 1.0);
+
+				final ticketId = await servicio.ponerCarritoEnEspera();
+				expect(ticketId, isNotEmpty);
+				expect(servicio.carritoTieneLineas(), isFalse);
+				expect(await servicio.contarTicketsEnEspera(), 1);
+
+				final padre = await fixture.base.query(
+					'products',
+					where: 'id = ?',
+					whereArgs: [producto.id],
+				);
+				expect(padre.single['codigo_barras'], '#cacahuate-pelado-por-kilo');
+
+				await servicio.recuperarTicketEnEspera(ticketId);
+				expect(
+					servicio.obtenerCarrito().single.producto.nombre,
+					'Cacahuate pelado por kilo - 250 g',
+				);
+				expect(
+					servicio.obtenerCarrito().single.producto.codigoBarras,
+					'#cacahuate-pelado-por-kilo',
+				);
+
+				// Segundo apartado: al recuperar, el carrito vuelve a llevar el
+				// codigo del padre y el stub FK ya existe. El UPDATE no puede
+				// copiar ese codigo o SQLite aborta por el indice unico.
+				final segundoId = await servicio.ponerCarritoEnEspera();
+				expect(segundoId, isNotEmpty);
+				expect(await servicio.contarTicketsEnEspera(), 1);
+				await servicio.recuperarTicketEnEspera(segundoId);
+				expect(
+					servicio.obtenerCarrito().single.producto.nombre,
+					'Cacahuate pelado por kilo - 250 g',
+				);
+				await fixture.cerrar();
+			},
+		);
+
 		test('asegurarProducto usa snapshot en stub de ticket en espera', () async {
 			final fixture = await FixtureAdmin.abrir();
 			final padres = AseguradorPadresFk(fixture.base);

@@ -36,6 +36,30 @@ class AseguradorPadresFk {
 		return filas.isNotEmpty;
 	}
 
+	/// El índice único `(tienda_id, codigo_barras)` no admite dos productos
+	/// activos con el mismo código. Un stub FK (p. ej. el id de un empaque)
+	/// no puede copiar el código interno del padre: al poner el ticket en
+	/// espera SQLite aborta y el cajero no puede apartar el carrito.
+	Future<String> _codigoBarrasStubSeguro({
+		required String tiendaId,
+		required String productoId,
+		required String codigo,
+	}) async {
+		final limpio = codigo.trim();
+		if (limpio.isEmpty) {
+			return '';
+		}
+		final filas = await _baseDatos.query(
+			'products',
+			columns: ['id'],
+			where:
+				'tienda_id = ? AND codigo_barras = ? AND activo = 1 AND id != ?',
+			whereArgs: [tiendaId, limpio, productoId],
+			limit: 1,
+		);
+		return filas.isEmpty ? limpio : '';
+	}
+
 	Future<void> asegurarTienda(String? tiendaId) async {
 		if (tiendaId == null || tiendaId.trim().isEmpty) {
 			return;
@@ -582,6 +606,11 @@ class AseguradorPadresFk {
 			// reflejar los datos reales de la variante, no un placeholder en
 			// blanco, para no ensuciar el catalogo con "Producto" genericos.
 			final nombrePadre = await _nombreProducto(variante['producto_padre_id']! as String);
+			final codigoVariante = await _codigoBarrasStubSeguro(
+				tiendaId: tienda,
+				productoId: productoId,
+				codigo: (variante['codigo_barras'] as String?) ?? '',
+			);
 			await _baseDatos.insert(
 				'products',
 				{
@@ -589,7 +618,7 @@ class AseguradorPadresFk {
 					'nombre': nombrePadre != null
 						? '$nombrePadre - ${variante['nombre']}'
 						: variante['nombre'] as String,
-					'codigo_barras': variante['codigo_barras'],
+					'codigo_barras': codigoVariante,
 					'precio_base': variante['precio_base'],
 					'unidad_medida': UnidadMedida.pieza.name,
 					'ruta_imagen': '',
@@ -603,6 +632,29 @@ class AseguradorPadresFk {
 				},
 				conflictAlgorithm: ConflictAlgorithm.ignore,
 			);
+			if (!await _existe('products', productoId)) {
+				await _baseDatos.insert(
+					'products',
+					{
+						'id': productoId,
+						'nombre': nombrePadre != null
+							? '$nombrePadre - ${variante['nombre']}'
+							: variante['nombre'] as String,
+						'codigo_barras': '',
+						'precio_base': variante['precio_base'],
+						'unidad_medida': UnidadMedida.pieza.name,
+						'ruta_imagen': '',
+						'activo': 1,
+						'tienda_id': tienda,
+						'modulo_vertical': ModuloVertical.general.name,
+						'notas': '',
+						'costo_unitario': 0.0,
+						'favorito_caja': 0,
+						'permite_stock_negativo': 1,
+					},
+					conflictAlgorithm: ConflictAlgorithm.ignore,
+				);
+			}
 			return;
 		}
 		final presentacion = await _presentacionPorId(productoId);
@@ -617,6 +669,11 @@ class AseguradorPadresFk {
 				presentacion['producto_id']! as String,
 			);
 			final precio = (presentacion['precio'] as num?)?.toDouble();
+			final codigoPresentacion = await _codigoBarrasStubSeguro(
+				tiendaId: tienda,
+				productoId: productoId,
+				codigo: (presentacion['codigo_barras'] as String?) ?? '',
+			);
 			await _baseDatos.insert(
 				'products',
 				{
@@ -624,7 +681,7 @@ class AseguradorPadresFk {
 					'nombre': nombrePadre != null
 						? '$nombrePadre - ${presentacion['nombre']}'
 						: presentacion['nombre'] as String,
-					'codigo_barras': presentacion['codigo_barras'] ?? '',
+					'codigo_barras': codigoPresentacion,
 					'precio_base': precio ?? 0.0,
 					'unidad_medida': UnidadMedida.pieza.name,
 					'ruta_imagen': '',
@@ -640,12 +697,39 @@ class AseguradorPadresFk {
 				},
 				conflictAlgorithm: ConflictAlgorithm.ignore,
 			);
+			if (!await _existe('products', productoId)) {
+				await _baseDatos.insert(
+					'products',
+					{
+						'id': productoId,
+						'nombre': nombrePadre != null
+							? '$nombrePadre - ${presentacion['nombre']}'
+							: presentacion['nombre'] as String,
+						'codigo_barras': '',
+						'precio_base': precio ?? 0.0,
+						'unidad_medida': UnidadMedida.pieza.name,
+						'ruta_imagen': '',
+						'activo': 1,
+						'tienda_id': tienda,
+						'modulo_vertical': ModuloVertical.general.name,
+						'notas': '__stub_fk__',
+						'costo_unitario': 0.0,
+						'favorito_caja': 0,
+						'permite_stock_negativo': 1,
+					},
+					conflictAlgorithm: ConflictAlgorithm.ignore,
+				);
+			}
 			return;
 		}
 		final nombre = (nombreSnapshot ?? '').trim().isNotEmpty
 			? nombreSnapshot!.trim()
 			: 'Producto';
-		final codigo = codigoBarrasSnapshot?.trim() ?? '';
+		final codigo = await _codigoBarrasStubSeguro(
+			tiendaId: tienda,
+			productoId: productoId,
+			codigo: codigoBarrasSnapshot ?? '',
+		);
 		final precio = precioSnapshot ?? 0.0;
 		// Stub FK local: no debe subirse al catálogo Neon como producto real.
 		// Sin la marca, este placeholder se replica y reemplaza al producto
@@ -674,6 +758,30 @@ class AseguradorPadresFk {
 			},
 			conflictAlgorithm: ConflictAlgorithm.ignore,
 		);
+		if (!await _existe('products', productoId)) {
+			await _baseDatos.insert(
+				'products',
+				{
+					'id': productoId,
+					'nombre': nombre,
+					'codigo_barras': '',
+					'precio_base': precio,
+					'unidad_medida':
+						unidadMedidaSnapshot ?? UnidadMedida.pieza.name,
+					'ruta_imagen': '',
+					'activo': 1,
+					'tienda_id': tienda,
+					'modulo_vertical':
+						moduloVerticalSnapshot ?? ModuloVertical.general.name,
+					'categoria_id': categoriaIdSnapshot,
+					'notas': '__stub_fk__',
+					'costo_unitario': 0.0,
+					'favorito_caja': 0,
+					'permite_stock_negativo': 1,
+				},
+				conflictAlgorithm: ConflictAlgorithm.ignore,
+			);
+		}
 	}
 
 	/// Si ya existe un stub generico, lo enriquece con el snapshot del ticket.
@@ -711,21 +819,28 @@ class AseguradorPadresFk {
 		if (!esStub) {
 			return;
 		}
+		final tiendaFila = (fila['tienda_id'] as String? ?? '').trim();
+		final valores = <String, Object?>{
+			'nombre': nombre,
+			if (precioSnapshot != null) 'precio_base': precioSnapshot,
+			if (unidadMedidaSnapshot != null)
+				'unidad_medida': unidadMedidaSnapshot,
+			if (moduloVerticalSnapshot != null)
+				'modulo_vertical': moduloVerticalSnapshot,
+			if (categoriaIdSnapshot != null)
+				'categoria_id': categoriaIdSnapshot,
+			'notas': '__stub_fk__',
+		};
+		if (codigoBarrasSnapshot != null) {
+			valores['codigo_barras'] = await _codigoBarrasStubSeguro(
+				tiendaId: tiendaFila.isNotEmpty ? tiendaFila : _tiendaSync,
+				productoId: productoId,
+				codigo: codigoBarrasSnapshot,
+			);
+		}
 		await _baseDatos.update(
 			'products',
-			{
-				'nombre': nombre,
-				if (codigoBarrasSnapshot != null)
-					'codigo_barras': codigoBarrasSnapshot.trim(),
-				if (precioSnapshot != null) 'precio_base': precioSnapshot,
-				if (unidadMedidaSnapshot != null)
-					'unidad_medida': unidadMedidaSnapshot,
-				if (moduloVerticalSnapshot != null)
-					'modulo_vertical': moduloVerticalSnapshot,
-				if (categoriaIdSnapshot != null)
-					'categoria_id': categoriaIdSnapshot,
-				'notas': '__stub_fk__',
-			},
+			valores,
 			where: 'id = ?',
 			whereArgs: [productoId],
 		);
