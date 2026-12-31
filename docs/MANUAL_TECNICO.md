@@ -619,26 +619,15 @@ Cambiar tenant o tienda requiere reiniciar la app.
 
 ## 13. Política de privacidad (tiendas)
 
-Publique este texto en una URL pública para Play Console y App Store Connect.
+URL pública para Play Console y App Store Connect:
 
-**Aplicación:** POSIA (`com.posia.posia_pos` / `com.posia.posiaPos`)
+- Privacidad: https://la-fortuna.pages.dev/privacidad
+- Soporte: https://la-fortuna.pages.dev/soporte
 
-POSIA es un punto de venta para comercios. Los datos se almacenan **principalmente en el dispositivo**. No vendemos datos para publicidad.
+**Aplicación:** La Fortuna (`com.posia.posia_pos` / `com.posia.posiaPos`)
 
-| Dato | Uso | Dónde |
-|------|-----|-------|
-| Usuario y credenciales | Acceso por rol | Dispositivo (hash) |
-| Ventas, inventario | Operación | SQLite local |
-| Audio micrófono | Voz opcional móvil | Procesado en dispositivo |
-| URL hub | Sync opcional | Config local |
-
-**Permisos:** Internet (sync); micrófono y voz (caja móvil).
-
-**Sync nube:** si el negocio configura hub, los eventos van al servidor del administrador. POSIA no opera ese servidor.
-
-**Eliminación:** desinstalar app o borrar datos desde admin del dispositivo.
-
-**Contacto:** sustituir `privacidad@posia.app` antes de publicar.
+El texto vigente está en `LandingPages/la-fortuna/public/privacidad.html`.
+Contacto: WhatsApp 722 652 7751.
 
 ---
 
